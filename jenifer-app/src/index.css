@@ -1,47 +1,92 @@
-
 @import "tailwindcss";
 
+@theme {
+  --color-oliva-50: #f2f4ea;
+  --color-oliva-100: #e9ede0;
+  --color-oliva-200: #d8dfc2;
+  --color-oliva-300: #bcc8a0;
+  --color-oliva-400: #97a878;
+  --color-oliva-500: #7a8c5c;
+  --color-oliva-600: #5c6b3a;
+  --color-oliva-700: #4a562f;
+  --color-oliva-800: #3f4a28;
+  --color-oliva-900: #333d21;
+
+  --color-creme-50: #faf8f1;
+  --color-creme-100: #f3efe3;
+  --color-creme-200: #e7e0cc;
+
+  --color-tinta-900: #2b2e22;
+  --color-tinta-600: #5a5e4e;
+  --color-tinta-500: #6e7263;
+
+  --font-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+  --font-display: Georgia, "Times New Roman", serif;
+}
+
 :root {
-  font-family: Arial, Helvetica, sans-serif;
-    color: #303746;
-      background: #f7f9fc;
-        font-synthesis: none;
-          text-rendering: optimizeLegibility;
-            -webkit-font-smoothing: antialiased;
-              -moz-osx-font-smoothing: grayscale;
-              }
+  font-family: var(--font-sans);
+  color: var(--color-tinta-900);
+  background: var(--color-creme-50);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
 
-              * {
-                box-sizing: border-box;
-                }
+* {
+  box-sizing: border-box;
+}
 
-                body {
-                  margin: 0;
-                    min-width: 320px;
-                      min-height: 100vh;
-                      }
+html {
+  scroll-behavior: smooth;
+}
 
-                      button,
-                      input {
-                        font: inherit;
-                        }
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--color-creme-50);
+  color: var(--color-tinta-900);
+}
 
-                        button {
-                          cursor: pointer;
-                          }
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
 
-                          img {
-                            display: block;
-                              max-width: 100%;
-                              }
+button {
+  cursor: pointer;
+}
 
-                              a {
-                                color: inherit;
-                                  text-decoration: none;
-                                  }
+button:disabled {
+  cursor: not-allowed;
+}
 
-                                  :focus-visible {
-                                    outline: 3px solid #f48c25;
-                                      outline-offset: 3px;
-                                      }
-                                      
+img {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-oliva-800);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: var(--color-oliva-200);
+  color: var(--color-oliva-900);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

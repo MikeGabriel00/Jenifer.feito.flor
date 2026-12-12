@@ -2,14 +2,24 @@ import { useEffect, useMemo, useState } from 'react'
 import { products } from './products'
 import type { Product } from './products'
 import { WHATSAPP_NUMBER } from './config'
-import heroImage from './assets/hero.png'
 
 const CART_STORAGE_KEY = 'jenifer-feito-flor:carrinho'
+const FAVORITES_STORAGE_KEY = 'jenifer-feito-flor:favoritos'
+const COUPON_CODE = 'PRIMEIRA10'
+const COUPON_DISCOUNT = 0.1
 
 type DeliveryType = 'Retirada' | 'Entrega'
+type SortOption = 'relevancia' | 'menor' | 'maior'
+type AvailabilityFilter = 'Todas' | 'Pronta entrega' | 'Sob encomenda'
 
 const money = (value: number) =>
   value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
+function formatDate(value: string) {
+  const parts = value.split('-')
+  if (parts.length !== 3) return value
+  return `${parts[2]}/${parts[1]}/${parts[0]}`
+}
 
 function loadCart(): Record<number, number> {
   try {
@@ -30,46 +40,226 @@ function loadCart(): Record<number, number> {
   }
 }
 
+function loadFavorites(): number[] {
+  try {
+    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (id): id is number => typeof id === 'number' && Number.isInteger(id),
+    )
+  } catch {
+    return []
+  }
+}
+
+const benefits = [
+  {
+    title: 'Pronta entrega',
+    text: 'Peças já prontas para presentear sem esperar a produção.',
+    icon: 'box',
+  },
+  {
+    title: 'Sob encomenda',
+    text: 'Peças feitas depois do pedido, com os detalhes combinados com você.',
+    icon: 'clock',
+  },
+  {
+    title: 'Pedido pelo WhatsApp',
+    text: 'Você monta o pedido aqui e finaliza falando direto com a Jenifer.',
+    icon: 'chat',
+  },
+  {
+    title: 'Retirada ou entrega',
+    text: 'No pedido você escolhe retirar ou receber e combina os detalhes.',
+    icon: 'pin',
+  },
+]
+
+const faqs = [
+  {
+    question: 'O que é pronta entrega',
+    answer:
+      'É a peça que já está pronta. A disponibilidade de cada produto aparece no card dele. Antes de fechar, confirme no WhatsApp se a peça continua disponível.',
+  },
+  {
+    question: 'Como funciona a encomenda',
+    answer:
+      'A peça sob encomenda é feita depois do pedido. Faça o pedido pelo WhatsApp e combine o prazo com a Jenifer antes de fechar.',
+  },
+  {
+    question: 'Como faço o pedido',
+    answer:
+      'Escolha os produtos, abra o carrinho, preencha seu nome e escolha retirada ou entrega. Depois toque em Finalizar pedido no WhatsApp e a mensagem chega pronta para enviar.',
+  },
+  {
+    question: 'Posso pedir para uma data',
+    answer:
+      'Sim. No carrinho tem o campo Data que precisa. Preencha a data e confirme a disponibilidade pelo WhatsApp.',
+  },
+  {
+    question: 'Retirada ou entrega',
+    answer:
+      'Você escolhe no pedido. Os detalhes de retirada ou entrega são combinados pelo WhatsApp, junto com a confirmação do pedido.',
+  },
+  {
+    question: 'Dá para personalizar um presente',
+    answer:
+      'Alguns produtos aceitam personalização. Escreva o que você quer no campo de observações do carrinho e confirme pelo WhatsApp.',
+  },
+]
+
+function BenefitIcon({ kind }: { kind: string }) {
+  const common = {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    className: 'h-7 w-7',
+    'aria-hidden': true,
+  }
+  if (kind === 'box') {
+    return (
+      <svg {...common}>
+        <path d="M3 8l9-4 9 4v8l-9 4-9-4V8z" />
+        <path d="M3 8l9 4 9-4" />
+        <path d="M12 12v8" />
+      </svg>
+    )
+  }
+  if (kind === 'clock') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </svg>
+    )
+  }
+  if (kind === 'chat') {
+    return (
+      <svg {...common}>
+        <path d="M4 5h16v11H9l-5 4V5z" />
+        <path d="M8 9h8M8 12h5" />
+      </svg>
+    )
+  }
+  return (
+    <svg {...common}>
+      <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" />
+      <circle cx="12" cy="10" r="2.5" />
+    </svg>
+  )
+}
+
+function HeartIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M12 20s-7.5-4.6-9.3-9.2C1.5 7.4 3.4 4 6.8 4c2 0 3.6 1.1 5.2 3.2C13.6 5.1 15.2 4 17.2 4c3.4 0 5.3 3.4 4.1 6.8C19.5 15.4 12 20 12 20z" />
+    </svg>
+  )
+}
+
 export default function App() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('Todas')
+  const [availability, setAvailability] =
+    useState<AvailabilityFilter>('Todas')
+  const [sort, setSort] = useState<SortOption>('relevancia')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [favorites, setFavorites] = useState<number[]>(loadFavorites)
   const [cart, setCart] = useState<Record<number, number>>(loadCart)
   const [cartOpen, setCartOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null)
   const [customerName, setCustomerName] = useState('')
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('Retirada')
+  const [neededDate, setNeededDate] = useState('')
   const [notes, setNotes] = useState('')
+  const [couponInput, setCouponInput] = useState('')
+  const [couponApplied, setCouponApplied] = useState(false)
+  const [couponMessage, setCouponMessage] = useState('')
   const [checkoutError, setCheckoutError] = useState('')
 
   useEffect(() => {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart))
     } catch {
+      // Se o navegador não permitir salvar, a loja continua funcionando
+      // só sem lembrar o carrinho.
     }
   }, [cart])
 
   useEffect(() => {
-    if (!selectedProduct) return
+    try {
+      localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites))
+    } catch {
+      // Sem salvar os favoritos, a loja continua funcionando.
+    }
+  }, [favorites])
+
+  useEffect(() => {
+    if (!selectedProduct && !cartOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedProduct(null)
+      if (event.key === 'Escape') {
+        setSelectedProduct(null)
+        setCartOpen(false)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedProduct])
+  }, [selectedProduct, cartOpen])
 
-  const categories = ['Todas', ...new Set(products.map((product) => product.category))]
+  const categories = [
+    'Todas',
+    ...new Set(products.map((product) => product.category)),
+  ]
 
   const visible = useMemo(() => {
-    return products.filter((product) => {
-      const matchesSearch = product.name.toLowerCase().includes(search.toLowerCase())
-      const matchesCategory = category === 'Todas' || product.category === category
-      return matchesSearch && matchesCategory
+    const filtered = products.filter((product) => {
+      const matchesSearch = product.name
+        .toLowerCase()
+        .includes(search.toLowerCase())
+      const matchesCategory =
+        category === 'Todas' || product.category === category
+      const matchesAvailability =
+        availability === 'Todas' || product.availability === availability
+      const matchesFavorites =
+        !favoritesOnly || favorites.includes(product.id)
+      return (
+        matchesSearch && matchesCategory && matchesAvailability && matchesFavorites
+      )
     })
-  }, [search, category])
+    if (sort === 'menor') {
+      return [...filtered].sort((a, b) => a.price - b.price)
+    }
+    if (sort === 'maior') {
+      return [...filtered].sort((a, b) => b.price - a.price)
+    }
+    return filtered
+  }, [search, category, availability, favoritesOnly, favorites, sort])
 
   const cartItems = products.filter((product) => cart[product.id])
+
   const count = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0)
-  const total = products.reduce((sum, product) => sum + product.price * (cart[product.id] || 0), 0)
+
+  const subtotal = products.reduce(
+    (sum, product) => sum + product.price * (cart[product.id] || 0),
+    0,
+  )
+
+  const discount = couponApplied ? subtotal * COUPON_DISCOUNT : 0
+  const total = subtotal - discount
 
   function add(id: number, amount = 1) {
     setCart((previous) => {
@@ -84,128 +274,792 @@ export default function App() {
     })
   }
 
+  function toggleFavorite(id: number) {
+    setFavorites((previous) =>
+      previous.includes(id)
+        ? previous.filter((favoriteId) => favoriteId !== id)
+        : [...previous, id],
+    )
+  }
+
+  function applyCoupon() {
+    if (couponInput.trim().toUpperCase() === COUPON_CODE) {
+      setCouponApplied(true)
+      setCouponMessage('Cupom aplicado. Desconto de 10 por cento na primeira compra.')
+    } else {
+      setCouponApplied(false)
+      setCouponMessage('Cupom inválido. Confira o código e tente de novo.')
+    }
+  }
+
+  function removeCoupon() {
+    setCouponApplied(false)
+    setCouponInput('')
+    setCouponMessage('')
+  }
+
   function checkout() {
     if (count === 0) return
+
     if (!WHATSAPP_NUMBER) {
-      setCheckoutError('O WhatsApp da loja ainda não foi configurado. Preencha o número em src/config.ts para enviar o pedido.')
+      setCheckoutError(
+        'O WhatsApp da loja ainda não foi configurado. Preencha o número em src/config.ts para enviar o pedido.',
+      )
       return
     }
     setCheckoutError('')
-    const lines = cartItems.map((product) => `${cart[product.id]}x ${product.name}: ${money(product.price * cart[product.id])}`)
+
+    const lines = cartItems.map(
+      (product) =>
+        `${cart[product.id]}x ${product.name}: ${money(product.price * cart[product.id])}`,
+    )
+
     const message = [
       'Olá! Quero fazer um pedido na Jenifer Feito Flor.',
       '',
       ...lines,
       '',
-      `Total dos produtos: ${money(total)}`,
+      `Subtotal: ${money(subtotal)}`,
+      ...(couponApplied ? [`Desconto ${COUPON_CODE}: ${money(discount)}`] : []),
+      `Total a pagar: ${money(total)}`,
       '',
       `Nome: ${customerName.trim() || 'Não informado'}`,
       `Tipo: ${deliveryType}`,
+      ...(neededDate ? [`Data que precisa: ${formatDate(neededDate)}`] : []),
       ...(notes.trim() ? [`Observações: ${notes.trim()}`] : []),
       '',
       'Gostaria de confirmar a disponibilidade e a entrega.',
     ].join('\n')
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`, '_blank')
+
+    window.open(
+      `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,
+      '_blank',
+    )
   }
 
+  const waHello = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Olá! Quero conhecer os produtos da Jenifer Feito Flor.')}`
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="bg-blue-700 p-4 text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold">Jenifer Feito Flor</h1>
-            <p className="text-sm">Carinho em cada detalhe</p>
-          </div>
-          <button onClick={() => setCartOpen(!cartOpen)} className="rounded-lg bg-orange-500 px-4 py-3 font-bold">Carrinho ({count})</button>
+    <div className="min-h-screen overflow-x-hidden bg-creme-50 text-tinta-900">
+      <p className="bg-oliva-100 px-4 py-2 text-center text-sm font-bold text-oliva-800">
+        Cupom PRIMEIRA10 com 10 por cento off na primeira compra. Aplique o cupom no carrinho.
+      </p>
+
+      <header className="sticky top-0 z-40 border-b border-oliva-200 bg-creme-50/95">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <a href="#topo" className="font-display text-2xl font-bold text-oliva-800">
+            Jenifer Feito Flor
+          </a>
+
+          <nav aria-label="Navegação principal" className="order-3 flex w-full gap-4 overflow-x-auto text-sm font-bold text-oliva-700 sm:order-none sm:w-auto">
+            <a className="whitespace-nowrap py-1 hover:text-oliva-900 hover:underline" href="#produtos">
+              Produtos
+            </a>
+            <a className="whitespace-nowrap py-1 hover:text-oliva-900 hover:underline" href="#historia">
+              Nossa história
+            </a>
+            <a className="whitespace-nowrap py-1 hover:text-oliva-900 hover:underline" href="#como-funciona">
+              Como funciona
+            </a>
+            <a className="whitespace-nowrap py-1 hover:text-oliva-900 hover:underline" href="#perguntas">
+              Perguntas
+            </a>
+            <a className="whitespace-nowrap py-1 hover:text-oliva-900 hover:underline" href="#contato">
+              Contato
+            </a>
+          </nav>
+
+          <button
+            onClick={() => setCartOpen(true)}
+            className="rounded-lg bg-oliva-600 px-4 py-3 font-bold text-white hover:bg-oliva-700"
+          >
+            Carrinho ({count})
+          </button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl p-4">
-        <section className="my-5 flex flex-col items-center gap-6 rounded-2xl bg-blue-100 p-6 sm:flex-row">
-          <div className="flex-1">
-            <h2 className="text-3xl font-bold">Presentes feitos à mão</h2>
-            <p className="my-3">Flores e artesanatos para momentos especiais.</p>
-            <a href="#produtos" className="inline-block rounded-lg bg-orange-500 px-5 py-3 font-bold text-white">Ver produtos</a>
-          </div>
-          <img src={heroImage} alt="Ilustração da Jenifer Feito Flor" className="w-40 shrink-0 sm:w-52" />
-        </section>
-        <div className="flex flex-wrap gap-3">
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar produto" aria-label="Buscar produto" className="min-w-0 flex-1 rounded-lg border bg-white p-3" />
-          <button onClick={() => setCartOpen(!cartOpen)} className="rounded-lg bg-orange-500 px-4 py-3 font-bold text-white">Ver carrinho</button>
-        </div>
-        <div className="my-4 flex flex-wrap gap-2">
-          {categories.map((item) => (
-            <button key={item} onClick={() => setCategory(item)} className={`rounded-full px-4 py-2 ${category === item ? 'bg-blue-700 text-white' : 'bg-white text-slate-700'}`}>{item}</button>
-          ))}
-        </div>
-        {cartOpen && (
-          <section className="my-5 rounded-xl border bg-white p-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-bold">Seu carrinho</h2>
-              <button onClick={() => setCartOpen(false)} className="rounded-lg border px-3 py-2">Fechar</button>
+
+      <main id="topo">
+        <section className="mx-auto grid max-w-6xl gap-8 px-4 py-8 lg:grid-cols-2 lg:items-center lg:py-12">
+          <div>
+            <p className="text-sm font-bold tracking-wide text-oliva-600">
+              Flores e presentes artesanais
+            </p>
+            <h1 className="mt-3 font-display text-4xl font-bold leading-tight text-oliva-900 sm:text-5xl">
+              Tudo que você precisa, em um só lugar.
+            </h1>
+            <p className="mt-4 max-w-xl text-lg text-tinta-600">
+              Artesanato a pronta entrega ou feito sob encomenda. Presenteie
+              quem você mais ama com algo que simboliza o amor, carinho e
+              cuidado.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a
+                href="#produtos"
+                className="rounded-lg bg-oliva-600 px-5 py-3 font-bold text-white hover:bg-oliva-700"
+              >
+                Comprar agora
+              </a>
+              <a
+                href={waHello}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg border-2 border-oliva-600 px-5 py-3 font-bold text-oliva-700 hover:bg-oliva-100"
+              >
+                Falar no WhatsApp
+              </a>
             </div>
-            {!WHATSAPP_NUMBER && (
-              <p className="mt-4 rounded-lg bg-amber-100 p-3 text-sm font-bold text-amber-800">O WhatsApp da loja ainda não foi configurado, então o pedido não pode ser enviado por enquanto. Preencha o número em src/config.ts para ativar o envio.</p>
-            )}
-            {cartItems.map((product) => (
-              <div key={product.id} className="flex items-center gap-3 border-b py-3">
-                <span className="min-w-0 flex-1">{product.name}<span className="block text-sm text-slate-500">{money(product.price)} cada</span></span>
-                <button aria-label={`Remover uma unidade de ${product.name}`} onClick={() => add(product.id, -1)} className="rounded border px-3 py-2">-</button>
-                <span>{cart[product.id]}</span>
-                <button aria-label={`Adicionar uma unidade de ${product.name}`} onClick={() => add(product.id)} className="rounded border px-3 py-2">+</button>
-              </div>
+            <p className="mt-4 text-sm text-tinta-600">
+              Pagamento e prazo combinados pelo WhatsApp na confirmação do pedido.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Fotos de produtos da loja">
+            <img
+              src={products[0].image}
+              alt={products[0].name}
+              className="aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain sm:col-span-2 sm:row-span-2"
+            />
+            {products.slice(1, 5).map((product) => (
+              <img
+                key={product.id}
+                src={product.image}
+                alt={product.name}
+                loading="lazy"
+                className="aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
+              />
             ))}
-            {count === 0 && <p className="py-4 text-slate-500">Seu carrinho está vazio.</p>}
-            <p className="mt-4 text-lg font-bold">Total dos produtos: {money(total)}</p>
-            {count > 0 && (
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <label className="block"><span className="text-sm font-bold">Seu nome</span><input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Digite seu nome" className="mt-1 w-full rounded-lg border bg-white p-3" /></label>
-                <label className="block"><span className="text-sm font-bold">Retirada ou entrega</span><select value={deliveryType} onChange={(event) => setDeliveryType(event.target.value as DeliveryType)} className="mt-1 w-full rounded-lg border bg-white p-3"><option value="Retirada">Retirada</option><option value="Entrega">Entrega</option></select></label>
-                <label className="block sm:col-span-2"><span className="text-sm font-bold">Observações</span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Ex.: data que precisa, cartão com mensagem, preferência de cores" rows={3} className="mt-1 w-full rounded-lg border bg-white p-3" /></label>
-              </div>
+            <img
+              src={products[5].image}
+              alt={products[5].name}
+              loading="lazy"
+              className="col-span-2 aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain sm:col-span-1"
+            />
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 pb-4" aria-label="Benefícios da loja">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {benefits.map((benefit) => (
+              <article
+                key={benefit.title}
+                className="rounded-xl border border-oliva-200 bg-white p-4"
+              >
+                <span className="inline-flex rounded-lg bg-oliva-100 p-2 text-oliva-700">
+                  <BenefitIcon kind={benefit.icon} />
+                </span>
+                <h2 className="mt-3 font-bold text-oliva-900">{benefit.title}</h2>
+                <p className="mt-1 text-sm text-tinta-600">{benefit.text}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section id="produtos" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-10">
+          <h2 className="font-display text-3xl font-bold text-oliva-900">
+            Nossos produtos
+          </h2>
+          <p className="mt-2 max-w-2xl text-tinta-600">
+            Flores, presentes e decoração feitos à mão. Toque em um produto
+            para ver os detalhes e a quantidade no carrinho.
+          </p>
+
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Buscar produto"
+              aria-label="Buscar produto"
+              className="min-w-0 flex-1 rounded-lg border border-oliva-300 bg-white p-3"
+            />
+            <label className="flex items-center gap-2 text-sm font-bold text-oliva-800">
+              Ordenar
+              <select
+                value={sort}
+                onChange={(event) => setSort(event.target.value as SortOption)}
+                aria-label="Ordenar produtos"
+                className="rounded-lg border border-oliva-300 bg-white p-3"
+              >
+                <option value="relevancia">Relevância</option>
+                <option value="menor">Menor preço</option>
+                <option value="maior">Maior preço</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2" aria-label="Filtrar por categoria">
+            {categories.map((item) => (
+              <button
+                key={item}
+                onClick={() => setCategory(item)}
+                aria-pressed={category === item}
+                className={`rounded-full px-4 py-2 font-bold ${
+                  category === item
+                    ? 'bg-oliva-600 text-white'
+                    : 'border border-oliva-300 bg-white text-oliva-800 hover:bg-oliva-100'
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2" aria-label="Filtrar por disponibilidade">
+            {(['Todas', 'Pronta entrega', 'Sob encomenda'] as AvailabilityFilter[]).map(
+              (item) => (
+                <button
+                  key={item}
+                  onClick={() => setAvailability(item)}
+                  aria-pressed={availability === item}
+                  className={`rounded-full px-4 py-2 text-sm font-bold ${
+                    availability === item
+                      ? 'bg-oliva-800 text-white'
+                      : 'border border-oliva-300 bg-white text-oliva-800 hover:bg-oliva-100'
+                  }`}
+                >
+                  {item}
+                </button>
+              ),
             )}
-            <button onClick={checkout} disabled={count === 0} className="mt-3 w-full rounded-lg bg-orange-500 p-3 font-bold text-white disabled:opacity-50">Continuar com o pedido</button>
-            {checkoutError && <p className="mt-3 rounded-lg bg-amber-100 p-3 text-sm font-bold text-amber-800">{checkoutError}</p>}
-          </section>
-        )}
-        <section id="produtos" className="mt-8">
-          <h2 className="mb-4 text-2xl font-bold">Nossos produtos</h2>
+            <button
+              onClick={() => setFavoritesOnly(!favoritesOnly)}
+              aria-pressed={favoritesOnly}
+              className={`rounded-full px-4 py-2 text-sm font-bold ${
+                favoritesOnly
+                  ? 'bg-oliva-600 text-white'
+                  : 'border border-oliva-300 bg-white text-oliva-800 hover:bg-oliva-100'
+              }`}
+            >
+              Favoritos ({favorites.length})
+            </button>
+          </div>
+
+          <p className="mt-4 text-sm text-tinta-600" aria-live="polite">
+            {visible.length === 1
+              ? '1 produto encontrado.'
+              : `${visible.length} produtos encontrados.`}
+          </p>
+
           {visible.length === 0 ? (
-            <p className="text-slate-500">Nenhum produto encontrado para essa busca.</p>
+            <p className="rounded-xl border border-oliva-200 bg-white p-6 text-center text-tinta-600">
+              Nenhum produto encontrado para essa busca. Tente outra palavra
+              ou limpe os filtros.
+            </p>
           ) : (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-              {visible.map((product) => (
-                <article key={product.id} onClick={() => setSelectedProduct(product)} className="cursor-pointer overflow-hidden rounded-xl border bg-white">
-                  <img src={product.image} alt={product.name} loading="lazy" className="aspect-square w-full object-contain" />
-                  <div className="p-3">
-                    <p className="text-xs text-blue-700">{product.availability}</p>
-                    <h3 className="my-2 font-bold">{product.name}</h3>
-                    <p className="text-lg font-bold">{money(product.price)}</p>
-                    <button onClick={(event) => { event.stopPropagation(); add(product.id) }} className="mt-3 w-full rounded-lg bg-orange-500 px-3 py-2 font-bold text-white">Adicionar ao carrinho</button>
-                  </div>
-                </article>
-              ))}
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+              {visible.map((product) => {
+                const isFavorite = favorites.includes(product.id)
+                return (
+                  <article
+                    key={product.id}
+                    onClick={() => setSelectedProduct(product)}
+                    className="relative cursor-pointer overflow-hidden rounded-xl border border-oliva-200 bg-white hover:border-oliva-400"
+                  >
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        toggleFavorite(product.id)
+                      }}
+                      aria-pressed={isFavorite}
+                      aria-label={
+                        isFavorite
+                          ? `Remover ${product.name} dos favoritos`
+                          : `Salvar ${product.name} nos favoritos`
+                      }
+                      className={`absolute right-2 top-2 rounded-full border p-2 ${
+                        isFavorite
+                          ? 'border-oliva-600 bg-oliva-600 text-white'
+                          : 'border-oliva-300 bg-white text-oliva-700'
+                      }`}
+                    >
+                      <HeartIcon filled={isFavorite} />
+                    </button>
+
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      loading="lazy"
+                      className="aspect-square w-full object-contain"
+                    />
+
+                    <div className="p-3">
+                      <p className="text-xs font-bold text-oliva-600">
+                        {product.availability}
+                      </p>
+                      <h3 className="my-2 font-bold text-oliva-900">
+                        {product.name}
+                      </h3>
+                      <p className="text-sm text-tinta-600">{product.category}</p>
+                      <p className="mt-1 text-lg font-bold text-oliva-900">
+                        {money(product.price)}
+                      </p>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          add(product.id)
+                        }}
+                        className="mt-3 w-full rounded-lg bg-oliva-600 px-3 py-2 font-bold text-white hover:bg-oliva-700"
+                      >
+                        Adicionar ao carrinho
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
             </div>
           )}
         </section>
+
+        <section id="historia" className="scroll-mt-24 bg-oliva-100/60 py-10">
+          <div className="mx-auto grid max-w-6xl gap-8 px-4 lg:grid-cols-2 lg:items-center">
+            <div>
+              <h2 className="font-display text-3xl font-bold text-oliva-900">
+                Nossa história
+              </h2>
+              <p className="mt-4 text-tinta-600">
+                A Jenifer Feito Flor é a loja da Jenifer. Tudo aqui é
+                artesanato feito à mão, a pronta entrega ou feito sob
+                encomenda, para presentear quem você mais ama com algo que
+                simboliza o amor, carinho e cuidado.
+              </p>
+              <p className="mt-3 text-tinta-600">
+                Cada peça é preparada com atenção aos detalhes, do primeiro
+                acabamento até a embalagem para presentear. Quem compra escolhe
+                o produto, finaliza o pedido pelo WhatsApp e combina com a
+                Jenifer a retirada ou a entrega.
+              </p>
+              <div className="mt-6 rounded-xl border border-oliva-300 bg-white p-5">
+                <h3 className="font-bold text-oliva-900">
+                  A história, contada pela Jenifer
+                </h3>
+                <p className="mt-2 text-sm text-tinta-600">
+                  [Aqui a Jenifer pode trocar este texto por 2 ou 3 frases
+                  sobre como a loja começou, o que ela mais gosta de criar e
+                  para quem ela cria.]
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2" aria-label="Fotos de peças da loja">
+              <img
+                src={products[2].image}
+                alt={products[2].name}
+                loading="lazy"
+                className="aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
+              />
+              <img
+                src={products[4].image}
+                alt={products[4].name}
+                loading="lazy"
+                className="mt-6 aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
+              />
+              <img
+                src={products[1].image}
+                alt={products[1].name}
+                loading="lazy"
+                className="col-span-2 aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section id="como-funciona" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-10">
+          <h2 className="font-display text-3xl font-bold text-oliva-900">
+            Como funciona
+          </h2>
+          <p className="mt-2 max-w-2xl text-tinta-600">
+            Três passos e o pedido está com a Jenifer, sem cadastro e sem
+            pagamento dentro do site.
+          </p>
+          <div className="mt-6 grid gap-3 md:grid-cols-3">
+            <article className="rounded-xl border border-oliva-200 bg-white p-5">
+              <p className="flex h-10 w-10 items-center justify-center rounded-full bg-oliva-600 font-bold text-white">
+                1
+              </p>
+              <h3 className="mt-3 font-bold text-oliva-900">Escolha o produto</h3>
+              <p className="mt-1 text-sm text-tinta-600">
+                Navegue pelos produtos, veja os detalhes e adicione ao
+                carrinho o que você quer presentear.
+              </p>
+            </article>
+            <article className="rounded-xl border border-oliva-200 bg-white p-5">
+              <p className="flex h-10 w-10 items-center justify-center rounded-full bg-oliva-600 font-bold text-white">
+                2
+              </p>
+              <h3 className="mt-3 font-bold text-oliva-900">Finalize no WhatsApp</h3>
+              <p className="mt-1 text-sm text-tinta-600">
+                Preencha seu nome, escolha retirada ou entrega e toque em
+                Finalizar pedido no WhatsApp.
+              </p>
+            </article>
+            <article className="rounded-xl border border-oliva-200 bg-white p-5">
+              <p className="flex h-10 w-10 items-center justify-center rounded-full bg-oliva-600 font-bold text-white">
+                3
+              </p>
+              <h3 className="mt-3 font-bold text-oliva-900">Combine retirada ou entrega</h3>
+              <p className="mt-1 text-sm text-tinta-600">
+                A mensagem chega pronta no WhatsApp da Jenifer. Vocês
+                confirmam disponibilidade, prazo e entrega por lá.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section id="perguntas" className="mx-auto max-w-6xl scroll-mt-24 px-4 pb-12">
+          <h2 className="font-display text-3xl font-bold text-oliva-900">
+            Perguntas frequentes
+          </h2>
+          <div className="mt-6 space-y-3">
+            {faqs.map((faq) => (
+              <details
+                key={faq.question}
+                className="rounded-xl border border-oliva-200 bg-white p-4"
+              >
+                <summary className="cursor-pointer font-bold text-oliva-900">
+                  {faq.question}
+                </summary>
+                <p className="mt-2 text-sm text-tinta-600">{faq.answer}</p>
+              </details>
+            ))}
+          </div>
+          <p className="mt-4 text-sm text-tinta-600">
+            Não achou sua dúvida. Fale com a Jenifer pelo WhatsApp no botão
+            de contato no rodapé.
+          </p>
+        </section>
       </main>
-      <footer className="mt-10 border-t bg-white p-4 text-center text-sm text-slate-500">Jenifer Feito Flor — Flores e presentes artesanais</footer>
+
+      <footer id="contato" className="scroll-mt-24 border-t border-oliva-200 bg-oliva-100/60">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 md:grid-cols-3">
+          <div>
+            <p className="font-display text-xl font-bold text-oliva-900">
+              Jenifer Feito Flor
+            </p>
+            <p className="mt-2 text-sm text-tinta-600">
+              Flores e presentes artesanais feitos à mão, a pronta entrega ou
+              sob encomenda.
+            </p>
+          </div>
+          <nav aria-label="Links do rodapé">
+            <p className="font-bold text-oliva-900">Navegação</p>
+            <ul className="mt-2 space-y-2 text-sm text-tinta-600">
+              <li>
+                <a className="hover:underline" href="#produtos">
+                  Produtos
+                </a>
+              </li>
+              <li>
+                <a className="hover:underline" href="#historia">
+                  Nossa história
+                </a>
+              </li>
+              <li>
+                <a className="hover:underline" href="#como-funciona">
+                  Como funciona
+                </a>
+              </li>
+              <li>
+                <a className="hover:underline" href="#perguntas">
+                  Perguntas frequentes
+                </a>
+              </li>
+            </ul>
+          </nav>
+          <div>
+            <p className="font-bold text-oliva-900">Contato</p>
+            <p className="mt-2 text-sm text-tinta-600">
+              WhatsApp da loja (19) 99313-2068
+            </p>
+            <a
+              href={waHello}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-block rounded-lg bg-oliva-600 px-5 py-3 font-bold text-white hover:bg-oliva-700"
+            >
+              Falar no WhatsApp
+            </a>
+          </div>
+        </div>
+        <p className="border-t border-oliva-200 px-4 py-4 text-center text-sm text-tinta-600">
+          Jenifer Feito Flor. Artesanato feito à mão.
+        </p>
+      </footer>
+
+      {cartOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Carrinho de compras">
+          <button
+            onClick={() => setCartOpen(false)}
+            aria-label="Fechar carrinho"
+            className="absolute inset-0 bg-tinta-900/50"
+          />
+          <aside className="relative flex h-full w-full max-w-md flex-col overflow-y-auto bg-creme-50 p-4 shadow-xl">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-2xl font-bold text-oliva-900">
+                Seu carrinho
+              </h2>
+              <button
+                onClick={() => setCartOpen(false)}
+                className="rounded-lg border border-oliva-300 bg-white px-3 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+              >
+                Fechar
+              </button>
+            </div>
+
+            {!WHATSAPP_NUMBER && (
+              <p className="mt-4 rounded-lg bg-creme-200 p-3 text-sm font-bold text-oliva-900">
+                O WhatsApp da loja ainda não foi configurado, então o pedido
+                não pode ser enviado por enquanto. Preencha o número em
+                src/config.ts para ativar o envio.
+              </p>
+            )}
+
+            {cartItems.map((product) => (
+              <div
+                key={product.id}
+                className="flex items-center gap-3 border-b border-oliva-200 py-3"
+              >
+                <img
+                  src={product.image}
+                  alt={product.name}
+                  className="h-16 w-16 shrink-0 rounded-lg border border-oliva-200 bg-white object-contain"
+                />
+                <span className="min-w-0 flex-1">
+                  {product.name}
+                  <span className="block text-sm text-tinta-600">
+                    {money(product.price)} cada
+                  </span>
+                </span>
+                <button
+                  aria-label={`Remover uma unidade de ${product.name}`}
+                  onClick={() => add(product.id, -1)}
+                  className="rounded border border-oliva-300 bg-white px-3 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+                >
+                  -
+                </button>
+                <span className="font-bold">{cart[product.id]}</span>
+                <button
+                  aria-label={`Adicionar uma unidade de ${product.name}`}
+                  onClick={() => add(product.id)}
+                  className="rounded border border-oliva-300 bg-white px-3 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+                >
+                  +
+                </button>
+              </div>
+            ))}
+
+            {count === 0 && (
+              <p className="py-4 text-tinta-600">Seu carrinho está vazio.</p>
+            )}
+
+            {count > 0 && (
+              <>
+                <div className="mt-4 rounded-xl border border-oliva-200 bg-white p-4">
+                  <label className="block text-sm font-bold text-oliva-900" htmlFor="cupom">
+                    Cupom de desconto
+                  </label>
+                  {couponApplied ? (
+                    <p className="mt-2 text-sm text-tinta-600">
+                      Cupom {COUPON_CODE} aplicado. Desconto de 10 por cento.
+                      <button
+                        onClick={removeCoupon}
+                        className="ml-2 font-bold text-oliva-700 underline hover:text-oliva-900"
+                      >
+                        Remover cupom
+                      </button>
+                    </p>
+                  ) : (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        id="cupom"
+                        value={couponInput}
+                        onChange={(event) => setCouponInput(event.target.value)}
+                        placeholder="Digite o cupom"
+                        className="min-w-0 flex-1 rounded-lg border border-oliva-300 bg-white p-3"
+                      />
+                      <button
+                        onClick={applyCoupon}
+                        className="rounded-lg bg-oliva-600 px-4 py-3 font-bold text-white hover:bg-oliva-700"
+                      >
+                        Aplicar cupom
+                      </button>
+                    </div>
+                  )}
+                  {couponMessage && (
+                    <p className="mt-2 text-sm font-bold text-oliva-800" aria-live="polite">
+                      {couponMessage}
+                    </p>
+                  )}
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-sm font-bold text-oliva-900">Seu nome</span>
+                    <input
+                      value={customerName}
+                      onChange={(event) => setCustomerName(event.target.value)}
+                      placeholder="Digite seu nome"
+                      className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="text-sm font-bold text-oliva-900">Retirada ou entrega</span>
+                    <select
+                      value={deliveryType}
+                      onChange={(event) =>
+                        setDeliveryType(event.target.value as DeliveryType)
+                      }
+                      className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                    >
+                      <option value="Retirada">Retirada</option>
+                      <option value="Entrega">Entrega</option>
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-sm font-bold text-oliva-900">Data que precisa</span>
+                    <input
+                      type="date"
+                      value={neededDate}
+                      onChange={(event) => setNeededDate(event.target.value)}
+                      className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                    />
+                  </label>
+
+                  <label className="block sm:col-span-2">
+                    <span className="text-sm font-bold text-oliva-900">Observações</span>
+                    <textarea
+                      value={notes}
+                      onChange={(event) => setNotes(event.target.value)}
+                      placeholder="Exemplo. Data da festa, cartão com mensagem, preferência de cores"
+                      rows={3}
+                      className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+
+            <div className="mt-4 space-y-1 border-t border-oliva-200 pt-4">
+              <p className="flex justify-between text-sm text-tinta-600">
+                <span>Subtotal</span>
+                <span>{money(subtotal)}</span>
+              </p>
+              {couponApplied && (
+                <p className="flex justify-between text-sm font-bold text-oliva-700">
+                  <span>Desconto {COUPON_CODE}</span>
+                  <span>- {money(discount)}</span>
+                </p>
+              )}
+              <p className="flex justify-between text-lg font-bold text-oliva-900">
+                <span>Total a pagar</span>
+                <span>{money(total)}</span>
+              </p>
+            </div>
+
+            <button
+              onClick={checkout}
+              disabled={count === 0}
+              className="mt-4 w-full rounded-lg bg-oliva-600 p-3 font-bold text-white hover:bg-oliva-700 disabled:opacity-50"
+            >
+              Finalizar pedido no WhatsApp
+            </button>
+
+            {checkoutError && (
+              <p className="mt-3 rounded-lg bg-creme-200 p-3 text-sm font-bold text-oliva-900">
+                {checkoutError}
+              </p>
+            )}
+          </aside>
+        </div>
+      )}
+
       {selectedProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setSelectedProduct(null)} role="dialog" aria-modal="true" aria-label={`Detalhes de ${selectedProduct.name}`}>
-          <div className="w-full max-w-md rounded-2xl bg-white p-4" onClick={(event) => event.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-tinta-900/50 p-4"
+          onClick={() => setSelectedProduct(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detalhes de ${selectedProduct.name}`}
+        >
+          <div
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl bg-creme-50 p-4"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
-              <h2 className="text-xl font-bold">{selectedProduct.name}</h2>
-              <button onClick={() => setSelectedProduct(null)} aria-label="Fechar detalhes do produto" className="rounded-lg border px-3 py-2">✕</button>
+              <h2 className="font-display text-xl font-bold text-oliva-900">
+                {selectedProduct.name}
+              </h2>
+              <button
+                onClick={() => setSelectedProduct(null)}
+                aria-label="Fechar detalhes do produto"
+                className="rounded-lg border border-oliva-300 bg-white px-3 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+              >
+                Fechar
+              </button>
             </div>
-            <img src={selectedProduct.image} alt={selectedProduct.name} className="mt-3 aspect-square w-full rounded-xl object-contain" />
-            <p className="mt-3 text-sm text-blue-700">{selectedProduct.availability}</p>
-            <p className="mt-1 text-sm text-slate-500">Categoria: {selectedProduct.category}</p>
-            <p className="mt-2 text-2xl font-bold">{money(selectedProduct.price)}</p>
+
+            <img
+              src={selectedProduct.image}
+              alt={selectedProduct.name}
+              className="mt-3 aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
+            />
+
+            <p className="mt-3 text-sm font-bold text-oliva-600">
+              {selectedProduct.availability}
+            </p>
+            <p className="mt-1 text-sm text-tinta-600">
+              Categoria: {selectedProduct.category}
+            </p>
+            <p className="mt-2 text-2xl font-bold text-oliva-900">
+              {money(selectedProduct.price)}
+            </p>
+
             <div className="mt-4 flex items-center gap-3">
-              <button aria-label={`Remover uma unidade de ${selectedProduct.name}`} onClick={() => add(selectedProduct.id, -1)} className="rounded border px-4 py-2">-</button>
-              <span className="font-bold">{cart[selectedProduct.id] || 0} no carrinho</span>
-              <button aria-label={`Adicionar uma unidade de ${selectedProduct.name}`} onClick={() => add(selectedProduct.id)} className="rounded border px-4 py-2">+</button>
+              <button
+                aria-label={`Remover uma unidade de ${selectedProduct.name}`}
+                onClick={() => add(selectedProduct.id, -1)}
+                className="rounded border border-oliva-300 bg-white px-4 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+              >
+                -
+              </button>
+              <span className="font-bold">
+                {cart[selectedProduct.id] || 0} no carrinho
+              </span>
+              <button
+                aria-label={`Adicionar uma unidade de ${selectedProduct.name}`}
+                onClick={() => add(selectedProduct.id)}
+                className="rounded border border-oliva-300 bg-white px-4 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+              >
+                +
+              </button>
+              <button
+                onClick={() => toggleFavorite(selectedProduct.id)}
+                aria-pressed={favorites.includes(selectedProduct.id)}
+                aria-label={
+                  favorites.includes(selectedProduct.id)
+                    ? `Remover ${selectedProduct.name} dos favoritos`
+                    : `Salvar ${selectedProduct.name} nos favoritos`
+                }
+                className={`ml-auto rounded-full border p-2 ${
+                  favorites.includes(selectedProduct.id)
+                    ? 'border-oliva-600 bg-oliva-600 text-white'
+                    : 'border-oliva-300 bg-white text-oliva-700'
+                }`}
+              >
+                <HeartIcon filled={favorites.includes(selectedProduct.id)} />
+              </button>
             </div>
-            <button onClick={() => { add(selectedProduct.id); setSelectedProduct(null); setCartOpen(true) }} className="mt-4 w-full rounded-lg bg-orange-500 p-3 font-bold text-white">Adicionar ao carrinho</button>
+
+            <button
+              onClick={() => {
+                add(selectedProduct.id)
+                setSelectedProduct(null)
+                setCartOpen(true)
+              }}
+              className="mt-4 w-full rounded-lg bg-oliva-600 p-3 font-bold text-white hover:bg-oliva-700"
+            >
+              Adicionar ao carrinho
+            </button>
           </div>
         </div>
       )}
