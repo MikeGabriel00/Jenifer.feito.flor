@@ -1,17 +1,21 @@
 // Frete da Jenifer Feito Flor.
 //
-// ATENÇÃO: os valores e prazos abaixo são EXEMPLOS para ajustar.
-// Antes de publicar a loja com envio para outras cidades, a Jenifer
-// precisa preencher a tabela com os valores reais, usando o CEP de
-// origem, o peso e as medidas das embalagens e os preços dos
-// Correios ou da transportadora. Enquanto os valores forem de
-// exemplo, o site avisa isso e o frete é confirmado pelo WhatsApp.
+// CEP de origem dos pedidos: 13972-294 (Itapira, SP).
+// Embalagens variadas, a partir de 20 cm. Peso e medidas variam
+// por peça, por isso o valor final do frete é confirmado pelo
+// WhatsApp conforme o CEP de destino e o tamanho da embalagem.
 //
-// Como ajustar: edite SHIPPING_ZONES. Cada zona tem os dois
-// primeiros dígitos do CEP de destino (prefixo), o preço e o prazo.
+// Valores informados pela loja: frete a partir de R$ 130,00.
+// O site mostra esse valor inicial e avisa que o valor e o prazo
+// finais são confirmados pelo WhatsApp. A retirada é gratuita.
+//
+// Como ajustar: edite SHIPPING_ZONES. Cada zona tem o início do
+// CEP de destino (cepPrefix), o preço inicial e o prazo.
 // O CEP de destino é usado só para calcular o frete. A cidade e a
 // UF mostradas na tela vêm da API pública ViaCEP e nenhum dado
 // pessoal é enviado para ela.
+
+export const ORIGIN_CEP = '13972-294'
 
 export type ShippingMethod = 'retirada' | 'local' | 'envio'
 
@@ -23,39 +27,42 @@ export type ShippingOption = {
 }
 
 export type ShippingZone = {
-  prefixStart: number
-  prefixEnd: number
+  cepPrefix: string
   label: string
   price: number
   deadline: string
 }
 
 export const SHIPPING_EXAMPLE_NOTE =
-  'Valores de frete de exemplo. O valor e o prazo são confirmados pelo WhatsApp.'
+  'Frete a partir de R$ 130,00. O valor e o prazo finais são confirmados pelo WhatsApp, conforme o CEP e o tamanho da embalagem (a partir de 20 cm).'
 
-// Zonas de exemplo. Os dois primeiros dígitos do CEP definem a zona.
-// Exemplo: CEP 13900-000 tem prefixo 13 e cai na primeira zona.
+// Zonas de frete. O início do CEP de destino define a zona.
+// Itapira e região usam o prefixo 139, São Paulo usa 10 a 19 e
+// as cidades mais longes usam 20 a 99. A retirada é sempre grátis.
 export const SHIPPING_ZONES: ShippingZone[] = [
   {
-    prefixStart: 13,
-    prefixEnd: 13,
-    label: 'Entrega local',
-    price: 12.9,
-    deadline: '1 a 3 dias úteis',
+    cepPrefix: '139',
+    label: 'Entrega na região de Itapira',
+    price: 130,
+    deadline: 'Prazo a confirmar pelo WhatsApp',
   },
   {
-    prefixStart: 10,
-    prefixEnd: 19,
+    cepPrefix: '0',
     label: 'Entrega em São Paulo',
-    price: 19.9,
-    deadline: '2 a 5 dias úteis',
+    price: 130,
+    deadline: 'Prazo a confirmar pelo WhatsApp',
   },
   {
-    prefixStart: 20,
-    prefixEnd: 99,
+    cepPrefix: '1',
+    label: 'Entrega em São Paulo',
+    price: 130,
+    deadline: 'Prazo a confirmar pelo WhatsApp',
+  },
+  {
+    cepPrefix: '',
     label: 'Envio para outras cidades',
-    price: 29.9,
-    deadline: '4 a 10 dias úteis',
+    price: 130,
+    deadline: 'Prazo a confirmar pelo WhatsApp',
   },
 ]
 
@@ -80,12 +87,12 @@ export function getShippingOptions(
   cepDigits: string,
 ): ShippingOption[] | null {
   if (!isValidCep(cepDigits)) return null
-  const prefix = Number(cepDigits.slice(0, 2))
-  const zone = SHIPPING_ZONES.find(
-    (item) => prefix >= item.prefixStart && prefix <= item.prefixEnd,
+  const zone = SHIPPING_ZONES.find((item) =>
+    item.cepPrefix === '' ? true : cepDigits.startsWith(item.cepPrefix),
   )
   if (!zone) return null
-  const method: ShippingMethod = zone.prefixStart === 13 ? 'local' : 'envio'
+  const method: ShippingMethod =
+    zone.cepPrefix === '139' ? 'local' : 'envio'
   return [
     { id: 'retirada', label: 'Retirada', price: 0, deadline: 'Combinar retirada' },
     { id: method, label: zone.label, price: zone.price, deadline: zone.deadline },
