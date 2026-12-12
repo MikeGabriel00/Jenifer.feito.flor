@@ -110,7 +110,7 @@ const faqs = [
   {
     question: 'Vocês enviam para outras cidades',
     answer:
-      'Sim. Informe o CEP no carrinho ou na página do produto para ver as opções de envio. Os valores mostrados são de exemplo e o frete é confirmado pelo WhatsApp antes de fechar.',
+      'Sim. Informe o CEP no carrinho ou na página do produto para ver as opções de envio. Na região de Itapira o frete é a partir de R$ 50,00 e para outras cidades o valor é calculado e confirmado pelo WhatsApp antes de fechar.',
   },
   {
     question: 'Retirada ou entrega',
@@ -268,7 +268,11 @@ function ShippingCalculator({
                 <span className="text-tinta-600">{option.deadline}</span>
               </span>
               <span className="font-bold text-oliva-900">
-                {option.price === 0 ? 'Grátis' : money(option.price)}
+                {option.price === null
+                  ? 'A calcular'
+                  : option.price === 0
+                    ? 'Grátis'
+                    : money(option.price)}
               </span>
             </label>
           ))}
@@ -526,7 +530,7 @@ export default function App() {
       '',
       `Subtotal: ${money(subtotal)}`,
       ...(couponApplied ? [`Desconto ${COUPON_CODE}: ${money(discount)}`] : []),
-      `Frete (${selectedShipping?.label ?? 'Retirada'}): ${money(shippingPrice)}`,
+      `Frete (${selectedShipping?.label ?? 'Retirada'}): ${selectedShipping?.price === null ? 'A calcular pelo WhatsApp' : money(shippingPrice)}`,
       `Total a pagar: ${money(total)}`,
       '',
       `Nome: ${customerName.trim() || 'Não informado'}`,
@@ -1274,7 +1278,9 @@ export default function App() {
                   {deliveryType === 'Retirada'
                     ? 'Retirada (grátis)'
                     : selectedShipping
-                      ? money(shippingPrice)
+                      ? selectedShipping.price === null
+                        ? 'A calcular'
+                        : money(shippingPrice)
                       : 'Calcule o frete'}
                 </span>
               </p>

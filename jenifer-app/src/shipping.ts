@@ -5,9 +5,11 @@
 // por peça, por isso o valor final do frete é confirmado pelo
 // WhatsApp conforme o CEP de destino e o tamanho da embalagem.
 //
-// Valores informados pela loja: frete a partir de R$ 130,00.
-// O site mostra esse valor inicial e avisa que o valor e o prazo
-// finais são confirmados pelo WhatsApp. A retirada é gratuita.
+// Valores informados pela loja: frete na região de Itapira a
+// partir de R$ 50,00. Para as cidades de fora, o frete não tem
+// valor fixo: é calculado e confirmado pelo WhatsApp, conforme o
+// CEP e o tamanho da embalagem (a partir de 20 cm). A retirada
+// é gratuita.
 //
 // Como ajustar: edite SHIPPING_ZONES. Cada zona tem o início do
 // CEP de destino (cepPrefix), o preço inicial e o prazo.
@@ -22,47 +24,49 @@ export type ShippingMethod = 'retirada' | 'local' | 'envio'
 export type ShippingOption = {
   id: ShippingMethod
   label: string
-  price: number
+  price: number | null
   deadline: string
 }
 
 export type ShippingZone = {
   cepPrefix: string
   label: string
-  price: number
+  price: number | null
   deadline: string
 }
 
 export const SHIPPING_EXAMPLE_NOTE =
-  'Frete a partir de R$ 130,00. O valor e o prazo finais são confirmados pelo WhatsApp, conforme o CEP e o tamanho da embalagem (a partir de 20 cm).'
+  'Frete na região de Itapira a partir de R$ 50,00. Para outras cidades, o valor é calculado e confirmado pelo WhatsApp.'
 
 // Zonas de frete. O início do CEP de destino define a zona.
-// Itapira e região usam o prefixo 139, São Paulo usa 10 a 19 e
-// as cidades mais longes usam 20 a 99. A retirada é sempre grátis.
+// Itapira e região usam o prefixo 139 e custam a partir de
+// R$ 50,00. São Paulo usa 0 e 1 e as cidades mais longes usam
+// os demais prefixos, e nessas o preço é null, ou seja, o valor
+// é calculado e confirmado pelo WhatsApp. A retirada é sempre grátis.
 export const SHIPPING_ZONES: ShippingZone[] = [
   {
     cepPrefix: '139',
     label: 'Entrega na região de Itapira',
-    price: 130,
+    price: 50,
     deadline: 'Prazo a confirmar pelo WhatsApp',
   },
   {
     cepPrefix: '0',
     label: 'Entrega em São Paulo',
-    price: 130,
-    deadline: 'Prazo a confirmar pelo WhatsApp',
+    price: null,
+    deadline: 'Valor a calcular',
   },
   {
     cepPrefix: '1',
     label: 'Entrega em São Paulo',
-    price: 130,
-    deadline: 'Prazo a confirmar pelo WhatsApp',
+    price: null,
+    deadline: 'Valor a calcular',
   },
   {
     cepPrefix: '',
     label: 'Envio para outras cidades',
-    price: 130,
-    deadline: 'Prazo a confirmar pelo WhatsApp',
+    price: null,
+    deadline: 'Valor a calcular',
   },
 ]
 
