@@ -1,4 +1,34 @@
-# React + TypeScript + Vite
+# Jenifer Feito Flor
+
+Loja virtual em React + TypeScript + Vite. Vitrine com pedido pelo WhatsApp.
+
+## Como rodar
+
+```sh
+cd jenifer-app
+npm install
+npm run dev
+```
+
+Para conferir o build:
+
+```sh
+npm run build
+```
+
+## WhatsApp dos pedidos
+
+O número que recebe os pedidos está em `src/config.ts`, na constante `WHATSAPP_NUMBER`.
+
+## Frete por CEP
+
+A tabela de frete está em `src/shipping.ts`, na constante `SHIPPING_ZONES`. Cada zona tem os dois primeiros dígitos do CEP de destino, o preço e o prazo.
+
+ATENÇÃO: os valores e prazos que estão lá são EXEMPLOS para ajustar. Antes de publicar o envio para outras cidades, preencha a tabela com os valores reais, usando o CEP de origem, o peso e as medidas das embalagens e os preços dos Correios ou da transportadora. Enquanto os valores forem de exemplo, o site avisa isso e o frete é confirmado pelo WhatsApp.
+
+A cidade e a UF do CEP digitado são buscadas na API pública ViaCEP. Nenhum dado pessoal é enviado para ela.
+
+## React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 

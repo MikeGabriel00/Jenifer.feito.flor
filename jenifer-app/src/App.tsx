@@ -2,13 +2,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { products } from './products'
 import type { Product } from './products'
 import { WHATSAPP_NUMBER } from './config'
+import {
+  SHIPPING_EXAMPLE_NOTE,
+  fetchCepInfo,
+  formatCep,
+  getShippingOptions,
+  isValidCep,
+  onlyDigits,
+} from './shipping'
+import type { CepInfo, ShippingOption } from './shipping'
 
 const CART_STORAGE_KEY = 'jenifer-feito-flor:carrinho'
 const FAVORITES_STORAGE_KEY = 'jenifer-feito-flor:favoritos'
 const COUPON_CODE = 'PRIMEIRA10'
 const COUPON_DISCOUNT = 0.1
 
-type DeliveryType = 'Retirada' | 'Entrega'
+type DeliveryType = 'Retirada' | 'Entrega' | 'Envio'
 type SortOption = 'relevancia' | 'menor' | 'maior'
 type AvailabilityFilter = 'Todas' | 'Pronta entrega' | 'Sob encomenda'
 
@@ -71,8 +80,8 @@ const benefits = [
     icon: 'chat',
   },
   {
-    title: 'Retirada ou entrega',
-    text: 'No pedido você escolhe retirar ou receber e combina os detalhes.',
+    title: 'Retirada, entrega ou envio',
+    text: 'No pedido você escolhe retirar, receber na sua cidade ou receber por envio.',
     icon: 'pin',
   },
 ]
@@ -99,9 +108,14 @@ const faqs = [
       'Sim. No carrinho tem o campo Data que precisa. Preencha a data e confirme a disponibilidade pelo WhatsApp.',
   },
   {
+    question: 'Vocês enviam para outras cidades',
+    answer:
+      'Sim. Informe o CEP no carrinho ou na página do produto para ver as opções de envio. Os valores mostrados são de exemplo e o frete é confirmado pelo WhatsApp antes de fechar.',
+  },
+  {
     question: 'Retirada ou entrega',
     answer:
-      'Você escolhe no pedido. Os detalhes de retirada ou entrega são combinados pelo WhatsApp, junto com a confirmação do pedido.',
+      'Você escolhe no pedido. Os detalhes de retirada, entrega ou envio são combinados pelo WhatsApp, junto com a confirmação do pedido.',
   },
   {
     question: 'Dá para personalizar um presente',
@@ -171,6 +185,100 @@ function HeartIcon({ filled }: { filled: boolean }) {
   )
 }
 
+function isOutOfStock(product: Product): boolean {
+  return product.stock !== null && product.stock <= 0
+}
+
+function ShippingCalculator({
+  cep,
+  onCepChange,
+  onCalculate,
+  calculating,
+  cepInfo,
+  shippingError,
+  options,
+  selectedId,
+  onSelect,
+}: {
+  cep: string
+  onCepChange: (value: string) => void
+  onCalculate: () => void
+  calculating: boolean
+  cepInfo: CepInfo | null
+  shippingError: string
+  options: ShippingOption[]
+  selectedId: string
+  onSelect: (id: string) => void
+}) {
+  return (
+    <div className="rounded-xl border border-oliva-200 bg-white p-4">
+      <label
+        className="block text-sm font-bold text-oliva-900"
+        htmlFor="cep-frete"
+      >
+        Calcular frete
+      </label>
+      <div className="mt-2 flex gap-2">
+        <input
+          id="cep-frete"
+          value={cep}
+          onChange={(event) => onCepChange(formatCep(event.target.value))}
+          placeholder="Digite o CEP"
+          inputMode="numeric"
+          className="min-w-0 flex-1 rounded-lg border border-oliva-300 bg-white p-3"
+        />
+        <button
+          type="button"
+          onClick={onCalculate}
+          disabled={calculating}
+          className="rounded-lg bg-oliva-600 px-4 py-3 font-bold text-white hover:bg-oliva-700 disabled:opacity-50"
+        >
+          {calculating ? 'Calculando' : 'Calcular'}
+        </button>
+      </div>
+      {cepInfo && (
+        <p className="mt-2 text-sm text-tinta-600">
+          {cepInfo.city}, {cepInfo.uf}
+        </p>
+      )}
+      {shippingError && (
+        <p className="mt-2 text-sm font-bold text-oliva-800" aria-live="polite">
+          {shippingError}
+        </p>
+      )}
+      {options.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {options.map((option) => (
+            <label
+              key={option.id}
+              className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border p-3 text-sm ${
+                selectedId === option.id
+                  ? 'border-oliva-600 bg-oliva-100'
+                  : 'border-oliva-300 bg-white'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="frete"
+                  checked={selectedId === option.id}
+                  onChange={() => onSelect(option.id)}
+                />
+                <span className="font-bold text-oliva-900">{option.label}</span>
+                <span className="text-tinta-600">{option.deadline}</span>
+              </span>
+              <span className="font-bold text-oliva-900">
+                {option.price === 0 ? 'Grátis' : money(option.price)}
+              </span>
+            </label>
+          ))}
+          <p className="text-xs text-tinta-600">{SHIPPING_EXAMPLE_NOTE}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function App() {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('Todas')
@@ -190,6 +298,19 @@ export default function App() {
   const [couponApplied, setCouponApplied] = useState(false)
   const [couponMessage, setCouponMessage] = useState('')
   const [checkoutError, setCheckoutError] = useState('')
+  const [email, setEmail] = useState('')
+  const [cep, setCep] = useState('')
+  const [cepInfo, setCepInfo] = useState<CepInfo | null>(null)
+  const [calculatingShipping, setCalculatingShipping] = useState(false)
+  const [shippingError, setShippingError] = useState('')
+  const [shippingOptions, setShippingOptions] = useState<ShippingOption[]>([])
+  const [selectedShippingId, setSelectedShippingId] = useState('')
+  const [street, setStreet] = useState('')
+  const [addressNumber, setAddressNumber] = useState('')
+  const [complement, setComplement] = useState('')
+  const [district, setDistrict] = useState('')
+  const [addressCity, setAddressCity] = useState('')
+  const [addressUf, setAddressUf] = useState('')
 
   useEffect(() => {
     try {
@@ -259,12 +380,67 @@ export default function App() {
   )
 
   const discount = couponApplied ? subtotal * COUPON_DISCOUNT : 0
-  const total = subtotal - discount
+  const selectedShipping = shippingOptions.find(
+    (option) => option.id === selectedShippingId,
+  )
+  const shippingPrice =
+    deliveryType === 'Retirada' ? 0 : (selectedShipping?.price ?? 0)
+  const total = subtotal - discount + shippingPrice
+
+  async function calculateShipping() {
+    const digits = onlyDigits(cep)
+    if (!isValidCep(digits)) {
+      setShippingError('Digite um CEP válido com 8 números.')
+      setShippingOptions([])
+      setSelectedShippingId('')
+      setCepInfo(null)
+      return
+    }
+    setCalculatingShipping(true)
+    setShippingError('')
+    const options = getShippingOptions(digits)
+    if (!options) {
+      setShippingOptions([])
+      setSelectedShippingId('')
+      setShippingError('Frete a combinar pelo WhatsApp para este CEP.')
+      setCalculatingShipping(false)
+      return
+    }
+    setShippingOptions(options)
+    const paid = options.find((option) => option.price > 0)
+    setSelectedShippingId(paid ? paid.id : options[0].id)
+    if (paid) {
+      setDeliveryType(paid.id === 'local' ? 'Entrega' : 'Envio')
+    }
+    const info = await fetchCepInfo(digits)
+    setCepInfo(info)
+    if (info) {
+      setAddressCity(info.city)
+      setAddressUf(info.uf)
+    }
+    setCalculatingShipping(false)
+  }
+
+  function selectShipping(id: string) {
+    setSelectedShippingId(id)
+    if (id === 'retirada') {
+      setDeliveryType('Retirada')
+    } else if (id === 'local') {
+      setDeliveryType('Entrega')
+    } else {
+      setDeliveryType('Envio')
+    }
+  }
 
   function add(id: number, amount = 1) {
+    const product = products.find((item) => item.id === id)
+    if (!product || isOutOfStock(product)) return
     setCart((previous) => {
       const next = { ...previous }
       const quantity = (next[id] || 0) + amount
+      if (product.stock !== null && quantity > product.stock) {
+        return previous
+      }
       if (quantity <= 0) {
         delete next[id]
       } else {
@@ -307,6 +483,35 @@ export default function App() {
       )
       return
     }
+
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setCheckoutError('Digite um e-mail válido ou deixe o campo em branco.')
+      return
+    }
+
+    const needsAddress = deliveryType !== 'Retirada'
+    if (needsAddress) {
+      if (!isValidCep(onlyDigits(cep))) {
+        setCheckoutError('Digite o CEP de entrega com 8 números.')
+        return
+      }
+      if (!selectedShipping) {
+        setCheckoutError('Calcule o frete antes de finalizar o pedido.')
+        return
+      }
+      if (
+        !street.trim() ||
+        !addressNumber.trim() ||
+        !district.trim() ||
+        !addressCity.trim() ||
+        !addressUf.trim()
+      ) {
+        setCheckoutError(
+          'Preencha o endereço completo de entrega: rua, número, bairro, cidade e UF.',
+        )
+        return
+      }
+    }
     setCheckoutError('')
 
     const lines = cartItems.map(
@@ -321,10 +526,21 @@ export default function App() {
       '',
       `Subtotal: ${money(subtotal)}`,
       ...(couponApplied ? [`Desconto ${COUPON_CODE}: ${money(discount)}`] : []),
+      `Frete (${selectedShipping?.label ?? 'Retirada'}): ${money(shippingPrice)}`,
       `Total a pagar: ${money(total)}`,
       '',
       `Nome: ${customerName.trim() || 'Não informado'}`,
+      ...(email.trim() ? [`E-mail: ${email.trim()}`] : []),
       `Tipo: ${deliveryType}`,
+      ...(needsAddress
+        ? [
+            `CEP: ${formatCep(cep)}`,
+            `Endereço: ${street.trim()}, ${addressNumber.trim()}${complement.trim() ? `, ${complement.trim()}` : ''}, ${district.trim()}, ${addressCity.trim()}, ${addressUf.trim()}`,
+            ...(selectedShipping
+              ? [`Prazo de entrega: ${selectedShipping.deadline}`]
+              : []),
+          ]
+        : []),
       ...(neededDate ? [`Data que precisa: ${formatDate(neededDate)}`] : []),
       ...(notes.trim() ? [`Observações: ${notes.trim()}`] : []),
       '',
@@ -548,6 +764,7 @@ export default function App() {
             <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
               {visible.map((product) => {
                 const isFavorite = favorites.includes(product.id)
+                const outOfStock = isOutOfStock(product)
                 return (
                   <article
                     key={product.id}
@@ -582,24 +799,38 @@ export default function App() {
                     />
 
                     <div className="p-3">
-                      <p className="text-xs font-bold text-oliva-600">
-                        {product.availability}
+                      <p className="flex flex-wrap gap-2 text-xs font-bold text-oliva-600">
+                        <span>{product.availability}</span>
+                        {product.stock === 1 && (
+                          <span className="rounded-full bg-oliva-600 px-2 py-0.5 text-white">
+                            Última peça
+                          </span>
+                        )}
+                        {outOfStock && (
+                          <span className="rounded-full bg-tinta-600 px-2 py-0.5 text-white">
+                            Esgotado
+                          </span>
+                        )}
                       </p>
                       <h3 className="my-2 font-bold text-oliva-900">
                         {product.name}
                       </h3>
                       <p className="text-sm text-tinta-600">{product.category}</p>
+                      <p className="mt-1 text-sm text-tinta-600">
+                        {product.description}
+                      </p>
                       <p className="mt-1 text-lg font-bold text-oliva-900">
                         {money(product.price)}
                       </p>
                       <button
+                        disabled={outOfStock}
                         onClick={(event) => {
                           event.stopPropagation()
                           add(product.id)
                         }}
-                        className="mt-3 w-full rounded-lg bg-oliva-600 px-3 py-2 font-bold text-white hover:bg-oliva-700"
+                        className="mt-3 w-full rounded-lg bg-oliva-600 px-3 py-2 font-bold text-white hover:bg-oliva-700 disabled:opacity-50"
                       >
-                        Adicionar ao carrinho
+                        {outOfStock ? 'Esgotado' : 'Adicionar ao carrinho'}
                       </button>
                     </div>
                   </article>
@@ -687,18 +918,18 @@ export default function App() {
               </p>
               <h3 className="mt-3 font-bold text-oliva-900">Finalize no WhatsApp</h3>
               <p className="mt-1 text-sm text-tinta-600">
-                Preencha seu nome, escolha retirada ou entrega e toque em
-                Finalizar pedido no WhatsApp.
+                Preencha seu nome, informe o CEP e o endereço se for entrega
+                ou envio, e toque em Finalizar pedido no WhatsApp.
               </p>
             </article>
             <article className="rounded-xl border border-oliva-200 bg-white p-5">
               <p className="flex h-10 w-10 items-center justify-center rounded-full bg-oliva-600 font-bold text-white">
                 3
               </p>
-              <h3 className="mt-3 font-bold text-oliva-900">Combine retirada ou entrega</h3>
+              <h3 className="mt-3 font-bold text-oliva-900">Combine retirada, entrega ou envio</h3>
               <p className="mt-1 text-sm text-tinta-600">
                 A mensagem chega pronta no WhatsApp da Jenifer. Vocês
-                confirmam disponibilidade, prazo e entrega por lá.
+                confirmam disponibilidade, prazo e frete por lá.
               </p>
             </article>
           </div>
@@ -902,7 +1133,7 @@ export default function App() {
                   </label>
 
                   <label className="block">
-                    <span className="text-sm font-bold text-oliva-900">Retirada ou entrega</span>
+                    <span className="text-sm font-bold text-oliva-900">Retirada, entrega ou envio</span>
                     <select
                       value={deliveryType}
                       onChange={(event) =>
@@ -912,7 +1143,19 @@ export default function App() {
                     >
                       <option value="Retirada">Retirada</option>
                       <option value="Entrega">Entrega</option>
+                      <option value="Envio">Envio para outras cidades</option>
                     </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-sm font-bold text-oliva-900">E-mail (opcional)</span>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="Seu e-mail"
+                      className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                    />
                   </label>
 
                   <label className="block">
@@ -936,6 +1179,81 @@ export default function App() {
                     />
                   </label>
                 </div>
+
+                {deliveryType !== 'Retirada' && (
+                  <div className="mt-4">
+                    <ShippingCalculator
+                      cep={cep}
+                      onCepChange={setCep}
+                      onCalculate={calculateShipping}
+                      calculating={calculatingShipping}
+                      cepInfo={cepInfo}
+                      shippingError={shippingError}
+                      options={shippingOptions}
+                      selectedId={selectedShippingId}
+                      onSelect={selectShipping}
+                    />
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      <label className="block sm:col-span-2">
+                        <span className="text-sm font-bold text-oliva-900">Rua</span>
+                        <input
+                          value={street}
+                          onChange={(event) => setStreet(event.target.value)}
+                          placeholder="Rua ou avenida"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-bold text-oliva-900">Número</span>
+                        <input
+                          value={addressNumber}
+                          onChange={(event) => setAddressNumber(event.target.value)}
+                          placeholder="Número"
+                          inputMode="numeric"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-bold text-oliva-900">Complemento (opcional)</span>
+                        <input
+                          value={complement}
+                          onChange={(event) => setComplement(event.target.value)}
+                          placeholder="Apartamento, casa, bloco"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-bold text-oliva-900">Bairro</span>
+                        <input
+                          value={district}
+                          onChange={(event) => setDistrict(event.target.value)}
+                          placeholder="Bairro"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-bold text-oliva-900">Cidade</span>
+                        <input
+                          value={addressCity}
+                          onChange={(event) => setAddressCity(event.target.value)}
+                          placeholder="Cidade"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-bold text-oliva-900">UF</span>
+                        <input
+                          value={addressUf}
+                          onChange={(event) =>
+                            setAddressUf(event.target.value.toUpperCase().slice(0, 2))
+                          }
+                          placeholder="UF"
+                          className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
@@ -950,6 +1268,16 @@ export default function App() {
                   <span>- {money(discount)}</span>
                 </p>
               )}
+              <p className="flex justify-between text-sm text-tinta-600">
+                <span>Frete</span>
+                <span>
+                  {deliveryType === 'Retirada'
+                    ? 'Retirada (grátis)'
+                    : selectedShipping
+                      ? money(shippingPrice)
+                      : 'Calcule o frete'}
+                </span>
+              </p>
               <p className="flex justify-between text-lg font-bold text-oliva-900">
                 <span>Total a pagar</span>
                 <span>{money(total)}</span>
@@ -1004,8 +1332,21 @@ export default function App() {
               className="mt-3 aspect-square w-full rounded-xl border border-oliva-200 bg-white object-contain"
             />
 
-            <p className="mt-3 text-sm font-bold text-oliva-600">
-              {selectedProduct.availability}
+            <p className="mt-3 flex flex-wrap gap-2 text-sm font-bold text-oliva-600">
+              <span>{selectedProduct.availability}</span>
+              {selectedProduct.stock === 1 && (
+                <span className="rounded-full bg-oliva-600 px-2 py-0.5 text-xs text-white">
+                  Última peça
+                </span>
+              )}
+              {isOutOfStock(selectedProduct) && (
+                <span className="rounded-full bg-tinta-600 px-2 py-0.5 text-xs text-white">
+                  Esgotado
+                </span>
+              )}
+            </p>
+            <p className="mt-2 text-sm text-tinta-600">
+              {selectedProduct.description}
             </p>
             <p className="mt-1 text-sm text-tinta-600">
               Categoria: {selectedProduct.category}
@@ -1051,15 +1392,74 @@ export default function App() {
             </div>
 
             <button
+              disabled={isOutOfStock(selectedProduct)}
               onClick={() => {
                 add(selectedProduct.id)
                 setSelectedProduct(null)
                 setCartOpen(true)
               }}
-              className="mt-4 w-full rounded-lg bg-oliva-600 p-3 font-bold text-white hover:bg-oliva-700"
+              className="mt-4 w-full rounded-lg bg-oliva-600 p-3 font-bold text-white hover:bg-oliva-700 disabled:opacity-50"
             >
-              Adicionar ao carrinho
+              {isOutOfStock(selectedProduct)
+                ? 'Produto esgotado'
+                : 'Adicionar ao carrinho'}
             </button>
+
+            <div className="mt-4">
+              <ShippingCalculator
+                cep={cep}
+                onCepChange={setCep}
+                onCalculate={calculateShipping}
+                calculating={calculatingShipping}
+                cepInfo={cepInfo}
+                shippingError={shippingError}
+                options={shippingOptions}
+                selectedId={selectedShippingId}
+                onSelect={selectShipping}
+              />
+            </div>
+
+            <div className="mt-6">
+              <h3 className="font-bold text-oliva-900">Produtos similares</h3>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {products
+                  .filter(
+                    (item) =>
+                      item.category === selectedProduct.category &&
+                      item.id !== selectedProduct.id,
+                  )
+                  .slice(0, 4)
+                  .map((item) => (
+                    <button
+                      key={item.id}
+                      onClick={() => setSelectedProduct(item)}
+                      className="overflow-hidden rounded-xl border border-oliva-200 bg-white text-left hover:border-oliva-400"
+                    >
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        loading="lazy"
+                        className="aspect-square w-full object-contain"
+                      />
+                      <span className="block p-2 text-sm font-bold text-oliva-900">
+                        {item.name}
+                      </span>
+                      <span className="block px-2 pb-2 text-sm text-tinta-600">
+                        {money(item.price)}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+              {products.filter(
+                (item) =>
+                  item.category === selectedProduct.category &&
+                  item.id !== selectedProduct.id,
+              ).length === 0 && (
+                <p className="mt-2 text-sm text-tinta-600">
+                  Nenhum produto similar nesta categoria por enquanto.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
