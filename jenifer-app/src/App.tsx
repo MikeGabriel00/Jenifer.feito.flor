@@ -411,7 +411,7 @@ export default function App() {
       return
     }
     setShippingOptions(options)
-    const paid = options.find((option) => option.price > 0)
+    const paid = options.find((option) => (option.price ?? 0) > 0)
     setSelectedShippingId(paid ? paid.id : options[0].id)
     if (paid) {
       setDeliveryType(paid.id === 'local' ? 'Entrega' : 'Envio')
