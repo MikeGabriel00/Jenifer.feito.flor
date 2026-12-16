@@ -862,16 +862,6 @@ export default function App() {
                 o produto, finaliza o pedido pelo WhatsApp e combina com a
                 Jenifer a retirada ou a entrega.
               </p>
-              <div className="mt-6 rounded-xl border border-oliva-300 bg-white p-5">
-                <h3 className="font-bold text-oliva-900">
-                  A história, contada pela Jenifer
-                </h3>
-                <p className="mt-2 text-sm text-tinta-600">
-                  [Aqui a Jenifer pode trocar este texto por 2 ou 3 frases
-                  sobre como a loja começou, o que ela mais gosta de criar e
-                  para quem ela cria.]
-                </p>
-              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2" aria-label="Fotos de peças da loja">
