@@ -11,6 +11,17 @@ import {
   onlyDigits,
 } from './shipping'
 import type { CepInfo, ShippingOption } from './shipping'
+import LoginModal from './LoginModal'
+import OrdersAdmin from './OrdersAdmin'
+import {
+  consumeAuthReturn,
+  formatPhone,
+  isValidPhone,
+  phoneDigits,
+  supabase,
+  supabaseConfigured,
+} from './supabase'
+import type { Profile, User } from './supabase'
 
 const CART_STORAGE_KEY = 'jenifer-feito-flor:carrinho'
 const FAVORITES_STORAGE_KEY = 'jenifer-feito-flor:favoritos'
@@ -23,12 +34,6 @@ type AvailabilityFilter = 'Todas' | 'Pronta entrega' | 'Sob encomenda'
 
 const money = (value: number) =>
   value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
-function formatDate(value: string) {
-  const parts = value.split('-')
-  if (parts.length !== 3) return value
-  return `${parts[2]}/${parts[1]}/${parts[0]}`
-}
 
 function loadCart(): Record<number, number> {
   try {
@@ -75,8 +80,8 @@ const benefits = [
     icon: 'clock',
   },
   {
-    title: 'Pedido pelo WhatsApp',
-    text: 'Você monta o pedido aqui e finaliza falando direto com a Jenifer.',
+    title: 'Pedido pelo site',
+    text: 'Você monta o pedido aqui, entra com seu e-mail e finaliza no próprio site.',
     icon: 'chat',
   },
   {
@@ -90,37 +95,37 @@ const faqs = [
   {
     question: 'O que é pronta entrega',
     answer:
-      'É a peça que já está pronta. A disponibilidade de cada produto aparece no card dele. Antes de fechar, confirme no WhatsApp se a peça continua disponível.',
+      'É a peça que já está pronta. A disponibilidade de cada produto aparece no card dele. Ao fazer o pedido pelo site, a Jenifer confirma a disponibilidade com você.',
   },
   {
     question: 'Como funciona a encomenda',
     answer:
-      'A peça sob encomenda é feita depois do pedido. Faça o pedido pelo WhatsApp e combine o prazo com a Jenifer antes de fechar.',
+      'A peça sob encomenda é feita depois do pedido. Faça o pedido pelo site e a Jenifer combina o prazo com você pelo telefone cadastrado.',
   },
   {
     question: 'Como faço o pedido',
     answer:
-      'Escolha os produtos, abra o carrinho, preencha seu nome e escolha retirada ou entrega. Depois toque em Finalizar pedido no WhatsApp e a mensagem chega pronta para enviar.',
+      'Escolha os produtos, abra o carrinho e entre com seu e-mail usando o link de acesso que chega na sua caixa de entrada. Preencha seu nome, telefone e escolha retirada, entrega ou envio. Depois toque em Finalizar pedido e o pedido fica registrado na loja.',
   },
   {
     question: 'Posso pedir para uma data',
     answer:
-      'Sim. No carrinho tem o campo Data que precisa. Preencha a data e confirme a disponibilidade pelo WhatsApp.',
+      'Sim. No carrinho tem o campo Data que precisa. Preencha a data e a Jenifer confirma a disponibilidade com você.',
   },
   {
     question: 'Vocês enviam para outras cidades',
     answer:
-      'Sim. Informe o CEP no carrinho ou na página do produto para ver as opções de envio. Na região de Itapira o frete é a partir de R$ 50,00 e para outras cidades o valor é calculado e confirmado pelo WhatsApp antes de fechar.',
+      'Sim. Informe o CEP no carrinho ou na página do produto para ver as opções de envio. Na região de Itapira o frete é a partir de R$ 50,00 e para outras cidades o valor é calculado e confirmado com você antes de fechar.',
   },
   {
     question: 'Retirada ou entrega',
     answer:
-      'Você escolhe no pedido. Os detalhes de retirada, entrega ou envio são combinados pelo WhatsApp, junto com a confirmação do pedido.',
+      'Você escolhe no pedido. Os detalhes de retirada, entrega ou envio são combinados com a Jenifer pelo telefone cadastrado, junto com a confirmação do pedido.',
   },
   {
     question: 'Dá para personalizar um presente',
     answer:
-      'Alguns produtos aceitam personalização. Escreva o que você quer no campo de observações do carrinho e confirme pelo WhatsApp.',
+      'Alguns produtos aceitam personalização. Escreva o que você quer no campo de observações do carrinho e a Jenifer confirma com você.',
   },
 ]
 
@@ -302,7 +307,6 @@ export default function App() {
   const [couponApplied, setCouponApplied] = useState(false)
   const [couponMessage, setCouponMessage] = useState('')
   const [checkoutError, setCheckoutError] = useState('')
-  const [email, setEmail] = useState('')
   const [cep, setCep] = useState('')
   const [cepInfo, setCepInfo] = useState<CepInfo | null>(null)
   const [calculatingShipping, setCalculatingShipping] = useState(false)
@@ -315,6 +319,16 @@ export default function App() {
   const [district, setDistrict] = useState('')
   const [addressCity, setAddressCity] = useState('')
   const [addressUf, setAddressUf] = useState('')
+  const [user, setUser] = useState<User | null>(null)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
+  const [phone, setPhone] = useState('')
+  const [submittingOrder, setSubmittingOrder] = useState(false)
+  const [confirmedOrderId, setConfirmedOrderId] = useState<number | null>(null)
+  const [showOrders, setShowOrders] = useState(
+    () => window.location.hash === '#pedidos',
+  )
 
   useEffect(() => {
     try {
@@ -344,6 +358,79 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [selectedProduct, cartOpen])
+
+  useEffect(() => {
+    const onHashChange = () =>
+      setShowOrders(window.location.hash === '#pedidos')
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  useEffect(() => {
+    // Retorno pelo link de acesso do e-mail: avisa se o link venceu
+    // e volta para a área de pedidos quando a pessoa estava nela.
+    const { linkExpired, returnHash } = consumeAuthReturn()
+    if (linkExpired) {
+      setAuthNotice(
+        'O link de acesso venceu ou já foi usado. Peça um link novo para entrar na sua conta.',
+      )
+    }
+    if (!supabase) return
+    let active = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setUser(data.session?.user ?? null)
+      const base = window.location.pathname + window.location.search
+      if (data.session && returnHash === '#pedidos') {
+        window.history.replaceState(null, '', `${base}#pedidos`)
+        setShowOrders(true)
+      } else if (window.location.hash.includes('access_token=')) {
+        // Limpa os dados da sessão do endereço depois de entrar.
+        window.history.replaceState(null, '', base)
+      }
+    })
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+    })
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!supabase || !user) {
+      setProfile(null)
+      return
+    }
+    let cancelled = false
+    supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return
+        const loaded = (data as Profile | null) ?? null
+        setProfile(loaded)
+        if (loaded) {
+          setCustomerName((previous) => previous || loaded.name)
+          setPhone((previous) => previous || formatPhone(loaded.phone))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user])
+
+  async function signOut() {
+    if (!supabase) return
+    await supabase.auth.signOut()
+    setUser(null)
+    setProfile(null)
+  }
 
   const categories = [
     'Todas',
@@ -406,7 +493,7 @@ export default function App() {
     if (!options) {
       setShippingOptions([])
       setSelectedShippingId('')
-      setShippingError('Frete a combinar pelo WhatsApp para este CEP.')
+      setShippingError('Frete a combinar com a loja para este CEP.')
       setCalculatingShipping(false)
       return
     }
@@ -478,18 +565,33 @@ export default function App() {
     setCouponMessage('')
   }
 
-  function checkout() {
-    if (count === 0) return
+  async function checkout() {
+    if (count === 0 || submittingOrder) return
 
-    if (!WHATSAPP_NUMBER) {
+    if (!supabaseConfigured || !supabase) {
       setCheckoutError(
-        'O WhatsApp da loja ainda não foi configurado. Preencha o número em src/config.ts para enviar o pedido.',
+        'Os pedidos online estão sendo ativados. Por enquanto, fale com a Jenifer pelo WhatsApp de contato no rodapé.',
       )
       return
     }
 
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setCheckoutError('Digite um e-mail válido ou deixe o campo em branco.')
+    if (!user) {
+      setCheckoutError(
+        'Entre com seu e-mail para finalizar o pedido. Enviamos um link de acesso para a sua caixa de entrada, sem senha.',
+      )
+      setLoginOpen(true)
+      return
+    }
+
+    if (!customerName.trim()) {
+      setCheckoutError('Preencha seu nome para finalizar o pedido.')
+      return
+    }
+
+    if (!isValidPhone(phone)) {
+      setCheckoutError(
+        'Digite um telefone celular válido com DDD, para a Jenifer falar com você sobre o pedido.',
+      )
       return
     }
 
@@ -517,50 +619,132 @@ export default function App() {
       }
     }
     setCheckoutError('')
+    setSubmittingOrder(true)
 
-    const lines = cartItems.map(
-      (product) =>
-        `${cart[product.id]}x ${product.name}: ${money(product.price * cart[product.id])}`,
-    )
+    const customerEmail = user.email ?? ''
+    const customerPhone = phoneDigits(phone)
 
-    const message = [
-      'Olá! Quero fazer um pedido na Jenifer Feito Flor.',
-      '',
-      ...lines,
-      '',
-      `Subtotal: ${money(subtotal)}`,
-      ...(couponApplied ? [`Desconto ${COUPON_CODE}: ${money(discount)}`] : []),
-      `Frete (${selectedShipping?.label ?? 'Retirada'}): ${selectedShipping?.price === null ? 'A calcular pelo WhatsApp' : money(shippingPrice)}`,
-      `Total a pagar: ${money(total)}`,
-      '',
-      `Nome: ${customerName.trim() || 'Não informado'}`,
-      ...(email.trim() ? [`E-mail: ${email.trim()}`] : []),
-      `Tipo: ${deliveryType}`,
-      ...(needsAddress
-        ? [
-            `CEP: ${formatCep(cep)}`,
-            `Endereço: ${street.trim()}, ${addressNumber.trim()}${complement.trim() ? `, ${complement.trim()}` : ''}, ${district.trim()}, ${addressCity.trim()}, ${addressUf.trim()}`,
-            ...(selectedShipping
-              ? [`Prazo de entrega: ${selectedShipping.deadline}`]
-              : []),
-          ]
-        : []),
-      ...(neededDate ? [`Data que precisa: ${formatDate(neededDate)}`] : []),
-      ...(notes.trim() ? [`Observações: ${notes.trim()}`] : []),
-      '',
-      'Gostaria de confirmar a disponibilidade e a entrega.',
-    ].join('\n')
+    // Salva ou atualiza o perfil com nome e telefone.
+    const { error: profileError } = await supabase.from('profiles').upsert({
+      id: user.id,
+      name: customerName.trim(),
+      phone: customerPhone,
+      email: customerEmail,
+    })
+    if (profileError) {
+      setSubmittingOrder(false)
+      setCheckoutError(
+        'Não foi possível salvar seus dados agora. Confira a conexão e tente de novo.',
+      )
+      return
+    }
+    setProfile({
+      id: user.id,
+      name: customerName.trim(),
+      phone: customerPhone,
+      email: customerEmail,
+    })
 
-    window.open(
-      `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,
-      '_blank',
-    )
+    const { data, error: orderError } = await supabase
+      .from('orders')
+      .insert({
+        user_id: user.id,
+        customer_name: customerName.trim(),
+        customer_phone: customerPhone,
+        customer_email: customerEmail,
+        items: cartItems.map((product) => ({
+          product_id: product.id,
+          name: product.name,
+          quantity: cart[product.id],
+          price: product.price,
+        })),
+        subtotal,
+        coupon_code: couponApplied ? COUPON_CODE : null,
+        discount,
+        shipping_label: selectedShipping?.label ?? 'Retirada',
+        shipping_price: needsAddress
+          ? (selectedShipping?.price ?? null)
+          : 0,
+        total,
+        delivery_type: deliveryType,
+        cep: needsAddress ? formatCep(cep) : null,
+        street: needsAddress ? street.trim() : null,
+        address_number: needsAddress ? addressNumber.trim() : null,
+        complement: needsAddress ? complement.trim() || null : null,
+        district: needsAddress ? district.trim() : null,
+        city: needsAddress ? addressCity.trim() : null,
+        uf: needsAddress ? addressUf.trim() : null,
+        needed_date: neededDate || null,
+        notes: notes.trim() || null,
+        status: 'novo',
+      })
+      .select('id')
+      .single()
+
+    setSubmittingOrder(false)
+    if (orderError || !data) {
+      setCheckoutError(
+        'Não foi possível registrar o pedido agora. Confira a conexão e tente de novo. Se continuar, fale com a Jenifer pelo WhatsApp de contato no rodapé.',
+      )
+      return
+    }
+
+    setConfirmedOrderId(data.id as number)
+    setCart({})
+    setCouponApplied(false)
+    setCouponInput('')
+    setCouponMessage('')
+    setNotes('')
+    setNeededDate('')
   }
 
   const waHello = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Olá! Quero conhecer os produtos da Jenifer Feito Flor.')}`
 
+  const authNoticeBanner = authNotice ? (
+    <div
+      className="flex flex-wrap items-center justify-center gap-3 bg-creme-200 px-4 py-3 text-center text-sm font-bold text-oliva-900"
+      aria-live="polite"
+    >
+      <span>{authNotice}</span>
+      {supabaseConfigured && (
+        <button
+          onClick={() => setLoginOpen(true)}
+          className="rounded-lg bg-oliva-600 px-3 py-2 font-bold text-white hover:bg-oliva-700"
+        >
+          Pedir um link novo
+        </button>
+      )}
+      <button
+        onClick={() => setAuthNotice('')}
+        className="rounded-lg border border-oliva-300 bg-white px-3 py-2 font-bold text-oliva-800 hover:bg-oliva-100"
+      >
+        Fechar aviso
+      </button>
+    </div>
+  ) : null
+
+  if (showOrders) {
+    return (
+      <>
+        {authNoticeBanner}
+        <OrdersAdmin
+          user={user}
+          onOpenLogin={() => setLoginOpen(true)}
+          onSignOut={signOut}
+        />
+        {loginOpen && supabaseConfigured && (
+          <LoginModal
+            onClose={() => setLoginOpen(false)}
+            onSignedIn={() => setCheckoutError('')}
+          />
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="min-h-screen overflow-x-hidden bg-creme-50 text-tinta-900">
+      {authNoticeBanner}
       <p className="bg-oliva-100 px-4 py-2 text-center text-sm font-bold text-oliva-800">
         Cupom PRIMEIRA10 com 10 por cento off na primeira compra. Aplique o cupom no carrinho.
       </p>
@@ -589,12 +773,40 @@ export default function App() {
             </a>
           </nav>
 
-          <button
-            onClick={() => setCartOpen(true)}
-            className="rounded-lg bg-oliva-600 px-4 py-3 font-bold text-white hover:bg-oliva-700"
-          >
-            Carrinho ({count})
-          </button>
+          <div className="flex items-center gap-2">
+            {user ? (
+              <>
+                <span className="hidden max-w-40 truncate text-sm font-bold text-oliva-800 sm:block">
+                  {profile?.name || user.email}
+                </span>
+                <button
+                  onClick={signOut}
+                  className="rounded-lg border border-oliva-300 bg-white px-3 py-3 text-sm font-bold text-oliva-800 hover:bg-oliva-100"
+                >
+                  Sair
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => {
+                  if (supabaseConfigured) {
+                    setLoginOpen(true)
+                  } else {
+                    setCartOpen(true)
+                  }
+                }}
+                className="rounded-lg border-2 border-oliva-600 px-4 py-3 font-bold text-oliva-700 hover:bg-oliva-100"
+              >
+                Entrar
+              </button>
+            )}
+            <button
+              onClick={() => setCartOpen(true)}
+              className="rounded-lg bg-oliva-600 px-4 py-3 font-bold text-white hover:bg-oliva-700"
+            >
+              Carrinho ({count})
+            </button>
+          </div>
         </div>
       </header>
 
@@ -629,7 +841,7 @@ export default function App() {
               </a>
             </div>
             <p className="mt-4 text-sm text-tinta-600">
-              Pagamento e prazo combinados pelo WhatsApp na confirmação do pedido.
+              Pedido feito aqui no site. A Jenifer confirma disponibilidade, prazo e pagamento com você pelo telefone cadastrado.
             </p>
           </div>
 
@@ -859,7 +1071,7 @@ export default function App() {
               <p className="mt-3 text-tinta-600">
                 Cada peça é preparada com atenção aos detalhes, do primeiro
                 acabamento até a embalagem para presentear. Quem compra escolhe
-                o produto, finaliza o pedido pelo WhatsApp e combina com a
+                o produto, finaliza o pedido aqui no site e combina com a
                 Jenifer a retirada ou a entrega.
               </p>
             </div>
@@ -892,8 +1104,8 @@ export default function App() {
             Como funciona
           </h2>
           <p className="mt-2 max-w-2xl text-tinta-600">
-            Três passos e o pedido está com a Jenifer, sem cadastro e sem
-            pagamento dentro do site.
+            Três passos e o pedido está com a Jenifer. Você entra com um
+            link de acesso no e-mail, sem senha.
           </p>
           <div className="mt-6 grid gap-3 md:grid-cols-3">
             <article className="rounded-xl border border-oliva-200 bg-white p-5">
@@ -910,10 +1122,11 @@ export default function App() {
               <p className="flex h-10 w-10 items-center justify-center rounded-full bg-oliva-600 font-bold text-white">
                 2
               </p>
-              <h3 className="mt-3 font-bold text-oliva-900">Finalize no WhatsApp</h3>
+              <h3 className="mt-3 font-bold text-oliva-900">Entre e finalize o pedido</h3>
               <p className="mt-1 text-sm text-tinta-600">
-                Preencha seu nome, informe o CEP e o endereço se for entrega
-                ou envio, e toque em Finalizar pedido no WhatsApp.
+                Entre com o link enviado ao seu e-mail, preencha nome,
+                telefone e o endereço se for entrega ou envio, e toque em
+                Finalizar pedido.
               </p>
             </article>
             <article className="rounded-xl border border-oliva-200 bg-white p-5">
@@ -922,8 +1135,9 @@ export default function App() {
               </p>
               <h3 className="mt-3 font-bold text-oliva-900">Combine retirada, entrega ou envio</h3>
               <p className="mt-1 text-sm text-tinta-600">
-                A mensagem chega pronta no WhatsApp da Jenifer. Vocês
-                confirmam disponibilidade, prazo e frete por lá.
+                O pedido fica registrado na loja e a Jenifer recebe o aviso.
+                Ela confirma disponibilidade, prazo, frete e pagamento com
+                você pelo telefone cadastrado.
               </p>
             </article>
           </div>
@@ -1029,12 +1243,31 @@ export default function App() {
               </button>
             </div>
 
-            {!WHATSAPP_NUMBER && (
+            {!supabaseConfigured && (
               <p className="mt-4 rounded-lg bg-creme-200 p-3 text-sm font-bold text-oliva-900">
-                O WhatsApp da loja ainda não foi configurado, então o pedido
-                não pode ser enviado por enquanto. Preencha o número em
-                src/config.ts para ativar o envio.
+                Os pedidos online estão sendo ativados. Por enquanto, fale
+                com a Jenifer pelo WhatsApp de contato no rodapé da página.
               </p>
+            )}
+
+            {confirmedOrderId !== null && (
+              <div className="mt-4 rounded-xl border border-oliva-300 bg-oliva-100 p-4">
+                <p className="font-bold text-oliva-900">
+                  Pedido {confirmedOrderId} registrado com sucesso.
+                </p>
+                <p className="mt-1 text-sm text-tinta-600">
+                  A Jenifer recebeu o aviso do seu pedido e vai falar com
+                  você pelo telefone cadastrado para confirmar
+                  disponibilidade, prazo e pagamento. Guarde o número do
+                  pedido.
+                </p>
+                <button
+                  onClick={() => setConfirmedOrderId(null)}
+                  className="mt-3 rounded-lg bg-oliva-600 px-4 py-2 font-bold text-white hover:bg-oliva-700"
+                >
+                  Continuar comprando
+                </button>
+              </div>
             )}
 
             {cartItems.map((product) => (
@@ -1142,15 +1375,32 @@ export default function App() {
                   </label>
 
                   <label className="block">
-                    <span className="text-sm font-bold text-oliva-900">E-mail (opcional)</span>
+                    <span className="text-sm font-bold text-oliva-900">Telefone celular com DDD</span>
                     <input
-                      type="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      placeholder="Seu e-mail"
+                      type="tel"
+                      value={phone}
+                      onChange={(event) =>
+                        setPhone(formatPhone(event.target.value))
+                      }
+                      placeholder="(19) 99999-9999"
+                      inputMode="tel"
+                      autoComplete="tel"
                       className="mt-1 w-full rounded-lg border border-oliva-300 bg-white p-3"
                     />
                   </label>
+
+                  {user ? (
+                    <p className="rounded-lg bg-oliva-100 p-3 text-sm text-oliva-900 sm:col-span-2">
+                      Você está na conta {user.email}. O pedido fica
+                      registrado nesta conta.
+                    </p>
+                  ) : (
+                    <p className="rounded-lg bg-oliva-100 p-3 text-sm text-oliva-900 sm:col-span-2">
+                      Para finalizar, você entra com um link enviado ao
+                      seu e-mail, sem senha. O telefone acima é para a
+                      Jenifer falar com você sobre o pedido.
+                    </p>
+                  )}
 
                   <label className="block">
                     <span className="text-sm font-bold text-oliva-900">Data que precisa</span>
@@ -1282,10 +1532,14 @@ export default function App() {
 
             <button
               onClick={checkout}
-              disabled={count === 0}
+              disabled={count === 0 || submittingOrder}
               className="mt-4 w-full rounded-lg bg-oliva-600 p-3 font-bold text-white hover:bg-oliva-700 disabled:opacity-50"
             >
-              Finalizar pedido no WhatsApp
+              {submittingOrder
+                ? 'Registrando o pedido'
+                : user
+                  ? 'Finalizar pedido'
+                  : 'Entrar e finalizar pedido'}
             </button>
 
             {checkoutError && (
@@ -1458,6 +1712,12 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+      {loginOpen && supabaseConfigured && (
+        <LoginModal
+          onClose={() => setLoginOpen(false)}
+          onSignedIn={() => setCheckoutError('')}
+        />
       )}
     </div>
   )

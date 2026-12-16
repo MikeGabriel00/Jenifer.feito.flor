@@ -2,12 +2,12 @@
 //
 // CEP de origem dos pedidos: 13972-294 (Itapira, SP).
 // Embalagens variadas, a partir de 20 cm. Peso e medidas variam
-// por peça, por isso o valor final do frete é confirmado pelo
-// WhatsApp conforme o CEP de destino e o tamanho da embalagem.
+// por peça, por isso o valor final do frete é confirmado com a
+// cliente conforme o CEP de destino e o tamanho da embalagem.
 //
 // Valores informados pela loja: frete na região de Itapira a
 // partir de R$ 50,00. Para as cidades de fora, o frete não tem
-// valor fixo: é calculado e confirmado pelo WhatsApp, conforme o
+// valor fixo: é calculado e confirmado com a cliente, conforme o
 // CEP e o tamanho da embalagem (a partir de 20 cm). A retirada
 // é gratuita.
 //
@@ -36,19 +36,19 @@ export type ShippingZone = {
 }
 
 export const SHIPPING_EXAMPLE_NOTE =
-  'Frete na região de Itapira a partir de R$ 50,00. Para outras cidades, o valor é calculado e confirmado pelo WhatsApp.'
+  'Frete na região de Itapira a partir de R$ 50,00. Para outras cidades, o valor é calculado e confirmado com você antes de fechar.'
 
 // Zonas de frete. O início do CEP de destino define a zona.
 // Itapira e região usam o prefixo 139 e custam a partir de
 // R$ 50,00. São Paulo usa 0 e 1 e as cidades mais longes usam
 // os demais prefixos, e nessas o preço é null, ou seja, o valor
-// é calculado e confirmado pelo WhatsApp. A retirada é sempre grátis.
+// é calculado e confirmado com a cliente. A retirada é sempre grátis.
 export const SHIPPING_ZONES: ShippingZone[] = [
   {
     cepPrefix: '139',
     label: 'Entrega na região de Itapira',
     price: 50,
-    deadline: 'Prazo a confirmar pelo WhatsApp',
+    deadline: 'Prazo a confirmar com a loja',
   },
   {
     cepPrefix: '0',

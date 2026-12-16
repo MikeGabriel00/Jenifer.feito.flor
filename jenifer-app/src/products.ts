@@ -76,7 +76,7 @@ export const products: Product[] = [
     image: base + '1796218457093-3rv9kt.jpg',
     availability: 'Sob encomenda',
     description:
-      'Presente artesanal feito sob encomenda, com os detalhes combinados com você pelo WhatsApp.',
+      'Presente artesanal feito sob encomenda, com os detalhes combinados com você no pedido.',
     stock: null,
   },
 ]
